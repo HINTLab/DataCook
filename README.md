@@ -75,15 +75,19 @@ Use the same two commands with a separate run directory and the settings below. 
 
 For ChestMNIST and OrganMNIST3D, append `/perturb_data.npz` to both cooked paths in step 2.
 
-The original structured-data example is [Pima Diabetes](TableData/). Supply `TableData/dataset/diabetes.csv` yourself, then run `python MLP_diabete.py` followed by `python PrivacyAttacker_diabetes.py --attack_type datacook` from inside `TableData/` on a CUDA machine.
-
 This repository contains representative examples, not the full set of paper experiments or analysis scripts.
+
+## Tabular datasets
+
+- **Pima Indians Diabetes:** [Download `diabetes.csv` (Plotly mirror)](https://raw.githubusercontent.com/plotly/datasets/master/diabetes.csv).
+- **Hepatitis C Prediction:** [Download HCV data from the UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/571/hcv%2Bdata).
+- **Systemic Diseases:** [UK Biobank data-access information](https://www.ukbiobank.ac.uk/use-our-data/apply-for-access/). This study cohort is not available as a public CSV; access is restricted.
+
+Only the Diabetes example is included in [`TableData/`](TableData/). Save the CSV as `TableData/dataset/diabetes.csv`, then run `python MLP_diabete.py` followed by `python PrivacyAttacker_diabetes.py --attack_type datacook` from inside `TableData/` on a CUDA machine.
 
 ## Models and external resources
 
 The included backbones are [2D ResNet-18](models/ResNet.py) and [3D ResNet-18](models/ResNet3d.py). For other architectures, see the upstream [VGG](https://docs.pytorch.org/vision/stable/models/vgg.html) and [ConvNeXt](https://docs.pytorch.org/vision/stable/models/convnext.html) implementations and weights. They are not drop-in configurations for this release. To run Unlearnable Clusters, use the [original authors' implementation](https://github.com/jiamingzhang94/Unlearnable-Clusters).
-
-Keep datasets, weights, predictions, and run outputs out of version control. The imaging example writes to a sibling directory.
 
 ## Citation
 
