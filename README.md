@@ -13,7 +13,7 @@ DataCook explores deployment-stage healthcare data usage control using anti-adve
 
 The method is a **task-dependent proof of concept**, not a universal mechanism for preventing unauthorized data use. Its behavior depends on the dataset, modality, task, metric, model, and perturbation budget.
 
-![DataCook overview](images/Overview.png)
+![DataCook overview](assets/overview.png)
 
 ## Quick start: one BloodMNIST run
 
@@ -26,19 +26,19 @@ pip install -r requirements.txt
 mkdir -p ../datasets
 ```
 
-The commands below run with seed 0 on the first GPU. The first run downloads missing [MedMNIST](https://medmnist.com/) data into `../datasets` and fetches the default pretrained ResNet weights. Only a few representative model configs are included.
+The commands below run with seed 0 on the first GPU. The first run downloads missing [MedMNIST](https://medmnist.com/) data into `../datasets` and fetches the default pretrained ResNet weights.
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0
 data_root=../datasets
 run_dir=../datacook-runs/bloodmnist-seed0
-config_dir=configs/MedMNIST/BloodMNIST
+config_dir=configs/medmnist/bloodmnist
 ```
 
 1. Train the surrogate on raw inputs and generate the cooked train/test splits:
 
 ```bash
-python perturbation.py --config_path "$config_dir" --version resnet18 \
+python generate_fingerprints.py --config_path "$config_dir" --version resnet18 \
   --exp_name "$run_dir" --seed 0 --deterministic \
   --train_data_type BloodMNIST --train_data_path "$data_root" \
   --test_data_type BloodMNIST --test_data_path "$data_root" \
@@ -52,7 +52,7 @@ python perturbation.py --config_path "$config_dir" --version resnet18 \
 2. Train on the cooked split, then evaluate the same model on raw and cooked test inputs:
 
 ```bash
-python main.py --train --config_path "$config_dir" --version resnet18 \
+python train.py --train --config_path "$config_dir" --version resnet18 \
   --exp_name "$run_dir/protected" --seed 0 --deterministic \
   --train_data_type PoisonBloodMNIST --train_data_path "$run_dir/resnet18/ae" \
   --test_data_type BloodMNIST --test_data_path "$data_root" \
@@ -64,30 +64,21 @@ python main.py --train --config_path "$config_dir" --version resnet18 \
 
 The three files in `$run_dir/predictions/` are `clean.npz` (raw-trained surrogate on raw), `unauthorized_raw.npz` (protected model on raw), and `authorized_cooked.npz` (protected model on cooked). Each contains its own labels and probabilities. Compute CP as unauthorized minus clean, and PP as authorized minus clean, using the same metric. For DataCook (Adv), use `--attack_type datacook_adv` in step 1 and choose a separate run directory.
 
-## Other examples
+## MedMNIST configurations
 
-Use the same two commands with a separate run directory and the settings below. Set `--config_path` to the YAML's parent directory and use the given model name in both commands and the cooked paths. Replace `BloodMNIST` and `PoisonBloodMNIST` with the chosen dataset name and its `Poison`-prefixed form. Pass the indicated batch size to both commands.
-
-| Dataset | Model config | Train / test noise shape | Batch | `epsilon` / `step_size` |
-| --- | --- | --- | ---: | --- |
-| ChestMNIST | [resnet18](configs/MedMNIST/ChestMNIST/resnet18.yaml) | `78468 3 28 28` / `22433 3 28 28` | 128 | `8` / `1.6` |
-| OrganMNIST3D | [resnet18_3d](configs/MedMNIST/OrganMNIST3D/resnet18_3d.yaml) | `971 1 28 28 28` / `610 1 28 28 28` | 16 | `32` / `6.4` |
-
-For ChestMNIST and OrganMNIST3D, append `/perturb_data.npz` to both cooked paths in step 2.
-
-This repository contains representative examples, not the full set of paper experiments or analysis scripts.
+`configs/` is split into [MedMNIST 2D](configs/medmnist/), [MedMNIST 3D](configs/medmnist3d/), and [MedMNIST high-resolution (224×224)](configs/medmnisthighresolution/). See the [configuration guide](configs/README.md) for dataset split sizes, flags, and how to swap models. The included configurations are runnable examples, not a claim that every preset appears in the paper.
 
 ## Tabular datasets
 
 - **Pima Indians Diabetes:** [Download `diabetes.csv` (Plotly mirror)](https://raw.githubusercontent.com/plotly/datasets/master/diabetes.csv).
-- **Hepatitis C Prediction:** [Download HCV data from the UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/571/hcv%2Bdata).
+- **Hepatitis C Prediction:** [Download `hcvdat0.csv` from the UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/571/hcv%2Bdata).
 - **Systemic Diseases:** [UK Biobank data-access information](https://www.ukbiobank.ac.uk/use-our-data/apply-for-access/). This study cohort is not available as a public CSV; access is restricted.
 
-Only the Diabetes example is included in [`TableData/`](TableData/). Save the CSV as `TableData/dataset/diabetes.csv`, then run `python MLP_diabete.py` followed by `python PrivacyAttacker_diabetes.py --attack_type datacook` from inside `TableData/` on a CUDA machine.
+See the [tabular examples](examples/tabular/README.md) for CSV headers, filenames, and training and protection commands.
 
 ## Models and external resources
 
-The included backbones are [2D ResNet-18](models/ResNet.py) and [3D ResNet-18](models/ResNet3d.py). For other architectures, see the upstream [VGG](https://docs.pytorch.org/vision/stable/models/vgg.html) and [ConvNeXt](https://docs.pytorch.org/vision/stable/models/convnext.html) implementations and weights. They are not drop-in configurations for this release. To run Unlearnable Clusters, use the [original authors' implementation](https://github.com/jiamingzhang94/Unlearnable-Clusters).
+The fingerprint algorithms live in [`datacook/fingerprints.py`](datacook/fingerprints.py), and the steps for surrogate training, search, and export are in [`datacook/cooking/`](datacook/cooking/). The [model implementations](datacook/models/) include standard and high-resolution ResNets, VGG and ConvNeXt-Tiny. To run Unlearnable Clusters, use the [original authors' implementation](https://github.com/jiamingzhang94/Unlearnable-Clusters).
 
 ## Citation
 
@@ -116,7 +107,7 @@ Please also cite the original MedMNIST datasets and the baseline methods used in
 
 ## License
 
-This repository is released under the [Apache License 2.0](LICENSE). Dataset access and redistribution remain subject to the licenses and terms of the original data providers.
+This repository is released under the [Apache License 2.0](LICENSE). See the [third-party notices](datacook/models/third_party_licenses.txt) for the bundled VGG and ConvNeXt code. Dataset access and redistribution remain subject to the licenses and terms of the original data providers.
 
 ## Contact
 
