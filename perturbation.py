@@ -10,7 +10,6 @@ from pathlib import Path
 from medmnist import INFO
 from tqdm import tqdm
 
-import mlconfig
 import util
 import dataset
 import toolbox
@@ -20,7 +19,6 @@ from evaluator import Evaluator
 from volume_io import save_cooked_array_npz, save_cooked_volume_npz
 
 
-from sklearn.cluster import KMeans
 from torchvision.utils import save_image
 from skimage.metrics import structural_similarity as ssim
 
@@ -41,7 +39,7 @@ def parse_args():
     parser.add_argument('--deterministic', action='store_true',
                         help='Use deterministic PyTorch algorithms for reproducible multi-seed runs')
     parser.add_argument('--export_predictions_dir', type=str, default='',
-                        help='Save clean surrogate predictions using the revision NPZ contract')
+                        help='Save clean surrogate predictions as NPZ')
 
     # Dataset options
     parser.add_argument('--train_batch_size', type=int, default=128)
@@ -60,7 +58,7 @@ def parse_args():
     parser.add_argument('--universal_stop_error', type=float, default=0.5)
     parser.add_argument('--train_step', default=10, type=int, help='Number of training steps for each epoch, only for EM-Pseudo and EM')
     parser.add_argument('--num_epochs', type=int, default=100, help='Number of training epochs')
-    parser.add_argument('--attack_type', type=str, default='datacook', choices=['EM', 'Adv', 'random', 'Unlearnable_Cluster', 'lsp', 'datacook', 'datacook_adv', 'EM-Pseudo'], help='Attack type')
+    parser.add_argument('--attack_type', type=str, default='datacook', choices=['EM', 'Adv', 'random', 'lsp', 'datacook', 'datacook_adv', 'EM-Pseudo'], help='Attack type')
     parser.add_argument('--patch_location', type=str, default='center', choices=['center', 'random'])
     parser.add_argument('--noise_shape', type=int, nargs='+', default=[10, 3, 32, 32])
     parser.add_argument('--test_noise_shape', type=int, nargs='+', default=[10, 3, 32, 32])
@@ -70,10 +68,6 @@ def parse_args():
     parser.add_argument('--num_steps', type=int, default=1, help='Number of PGD steps')
     parser.add_argument('--step_size', type=float, default=0.8, help='Step size for PGD')
     
-    # clusters
-    parser.add_argument('--num_clusters', default=10, type=int)
-    parser.add_argument('--g_net_lr', default=1e-2, type=float)
-    parser.add_argument('--g_net_num_epoch', default=50, type=int)
     return parser.parse_args()
 
 
@@ -91,8 +85,7 @@ def setup_environment(args):
     Returns:
         tuple: exp_path, checkpoint_path, fingerprint_path, logger, device, num_classes
     """
-    # Legacy scripts pass 8 for 8/255. Revision configs may pass 8/255
-    # directly and select --epsilon_scale unit.
+    # Pixel units use 8 for 8/255. For inputs already in [0, 1], use unit scale.
     if args.epsilon_scale == 'pixel':
         args.epsilon /= 255.0
         args.step_size /= 255.0
@@ -150,8 +143,7 @@ def setup_environment(args):
 def save_pseudo_label_artifacts(model, data_loader, output_dir, device, logger):
     """Persist the surrogate predictions actually available during cooking.
 
-    Files are NPZ rather than CSV so multilabel probabilities/logits retain their
-    shape. ``run_pseudo_label_analysis.py`` converts them to the required long CSV.
+    NPZ preserves the shape of multilabel targets and logits.
     """
     os.makedirs(output_dir, exist_ok=True)
     model.eval()
@@ -274,130 +266,6 @@ def check_ssim(lsp_noise, lsp_test_noise, data_loader, num_classes, perturbation
     random_test_noise = _process_dataset(data_loader['test_dataset'], lsp_test_noise, 'ae_test')
 
     return random_noise, random_test_noise
-
-def generate(noise_generator, perturbation_path, cluster_path_file, epsilon, data_loader, random_noise, random_test_noise, ENV, num_classes, logger):
-    """
-    Generate UC perturbations, apply to datasets, compute SSIM, save results.
-    """    
-    cluster = torch.load(cluster_path_file, map_location='cpu')
-    num_clusters = cluster['centers'].shape[0]
-    pred_idx_map = {
-        'train_dataset': cluster['pred_idx'],
-        'test_dataset': cluster['pred_idx_test']
-    }
-
-    # Load and clamp noise
-    noise = torch.cat([
-        torch.load(os.path.join(perturbation_path, f'perturbation_{i}.pth'), map_location='cpu')['perturbation']
-        for i in range(num_clusters)
-    ], dim=0)
-    noise = torch.clamp(noise, 0, epsilon)
-
-    def _process_dataset(name, pred_idx, noise_store):
-        idx = 0
-        count = [0] * num_classes
-        Path(os.path.join(perturbation_path, '..', f'{name}')).mkdir(parents=True, exist_ok=True)
-        Path(os.path.join(perturbation_path, '..', f'{name}_noisy')).mkdir(parents=True, exist_ok=True)
-
-        ssim_total, num_images = 0, 0
-        for images, labels in data_loader[name]:
-            for image, label in zip(images, labels):
-                img_size = image.size()
-                eta = torch.nn.functional.interpolate(noise[pred_idx[idx]].unsqueeze(0), (img_size[1], img_size[2]))
-                perturb_img = torch.clamp(image + eta, 0, 1)
-
-                noise_store[idx] = perturb_img - image
-                gt = label.tolist()[0]
-
-                save_image(perturb_img, os.path.join(perturbation_path, '..', f'{name}', str(gt), f'{count[gt]}.png'))
-                save_image(noise_store[idx], os.path.join(perturbation_path, '..', f'{name}_noisy', str(gt), f'{count[gt]}.png'))
-                count[gt] += 1
-                idx += 1
-
-                img_np = image.squeeze(0).permute(1, 2, 0).cpu().numpy()
-                perturb_img_np = perturb_img.squeeze(0).permute(1, 2, 0).cpu().detach().numpy()
-                ssim_total += ssim(img_np, perturb_img_np, channel_axis=2, data_range=1)
-                num_images += 1
-
-        logger.info(f'Average {name} SSIM: {ssim_total / num_images:.4f}')
-
-    # Process train/test
-    _process_dataset('train_dataset', pred_idx_map['train_dataset'], random_noise)
-    _process_dataset('test_dataset', pred_idx_map['test_dataset'], random_test_noise)
-
-    # Save to ENV
-    if torch.is_tensor(random_noise):
-        ENV['random_noise'] = random_noise
-        ENV['random_test_noise'] = random_test_noise
-
-    return random_noise, random_test_noise
-
-def train_gnet(model, g_net_lr, g_net_num_epoch, epsilon, data_loader, trainer, cluster_path_file, ENV, logger, perturbation_path, target_offset=1):
-    """
-    Train the generator network (G-Net) used in the Unlearnable Clusters (UC) method
-    for feature-specific perturbation generation.
-
-    This function is adapted from:
-        https://github.com/jiamingzhang94/Unlearnable-Clusters
-    """   
-    cluster = torch.load(cluster_path_file, map_location='cpu')
-    num_clusters = cluster['centers'].shape[0]
-
-    trainer.gnet_train(num_clusters, cluster, g_net_num_epoch, g_net_lr, model, epsilon, logger, perturbation_path, data_loader, target_offset)
-
-def data_cluster(num_clusters, dataset_name, model_name, model, data_loader, device, logger, cluster_path):
-    """
-    Build feature-space clusters for the Unlearnable Clusters (UC) method.
-
-    Adapted from:
-        https://github.com/jiamingzhang94/Unlearnable-Clusters
-
-    This function extracts intermediate feature representations from a 
-    pre-trained model, applies KMeans clustering to group samples into 
-    `num_clusters`, and stores both training and test sample assignments 
-    along with cluster centers. These cluster assignments are later used 
-    to generate cluster-specific perturbations in the UC pipeline.
-    """
-    logger.info("")
-    logger.info("="*20 + "Build Clusters " + "="*20)
-
-    # Train
-    features = []
-    def hook(layer, inp, out):
-        features.append(inp[0].cpu())
-    hook_handle = model.fc.register_forward_hook(hook)
-
-    for i, (images, labels) in enumerate(data_loader["train_dataset"]):
-        images, labels = images.to(device, non_blocking=True), labels.to(device, non_blocking=True)
-        with torch.no_grad():
-            model(images)
-    features = torch.cat(features, dim=0)
-    classifier = KMeans(n_clusters=num_clusters)
-    pred_idx = classifier.fit_predict(features.numpy())
-
-    features = []
-    for i, (images, labels) in enumerate(data_loader["test_dataset"]):
-        images, labels = images.to(device, non_blocking=True), labels.to(device, non_blocking=True)
-        with torch.no_grad():
-            model(images)
-    features = torch.cat(features, dim=0)
-    pred_idx_test = classifier.predict(features.numpy())
-    hook_handle.remove()
-    logger.info('pred_idx')
-    logger.info(pred_idx)
-    logger.info('pred_idx_test')
-    logger.info(pred_idx_test)
-
-    # Save Model
-    result = {'pred_idx': torch.tensor(pred_idx), 'pred_idx_test': torch.tensor(pred_idx_test), 'centers': torch.tensor(classifier.cluster_centers_)}
-    num_clusters = result['centers'].shape[0]
-    logger.info(classifier.cluster_centers_)
-    logger.info('num_clusters %d', num_clusters)
-    cluster_path_file = os.path.join(cluster_path, f"{dataset_name}_{model_name.lower()}_cluster{num_clusters}.pth")
-    torch.save(result, cluster_path_file)
-    logger.info('cluster Saved at %s', cluster_path_file)
-
-    return cluster_path_file
 
 def sample_wise_perturbation(args, logger, num_classes, perturbation_path,  noise_generator, trainer, evaluator, model, criterion, optimizer, scheduler, random_noise,random_test_noise, device, ENV):
     """
@@ -889,7 +757,7 @@ def main():
 
     # Load configuration
     config_file = os.path.join(args.config_path, args.version + '.yaml')
-    config = mlconfig.load(config_file)
+    config = util.load_training_config(config_file)
     config_task = getattr(config, 'task_type', None)
     if args.task_type == 'multilabel' and not _is_multilabel_task(config_task):
         raise ValueError(
@@ -955,15 +823,6 @@ def main():
     if args.attack_type == 'random':
         noise = noise_generator.random_noise(noise_shape=args.noise_shape)
         test_noise = noise_generator.random_noise(noise_shape=args.test_noise_shape)     
-
-    elif args.attack_type == 'Unlearnable_Cluster':
-        train(args, config, logger, model, optimizer, scheduler, criterion, trainer, evaluator, ENV, ckpt_path)
-        cluster_path = os.path.join(exp_path, 'cluster')
-        os.makedirs(cluster_path, exist_ok=True)
-        cluster_path_file = data_cluster(args.num_clusters, args.train_data_type, args.version, model, data_loader, device, logger, cluster_path)
-        train_gnet(model, args.g_net_lr, args.g_net_num_epoch, args.epsilon, data_loader, trainer, cluster_path_file, ENV, logger, fingerprint_path)
-
-        noise, test_noise = generate(noise_generator, fingerprint_path, cluster_path_file, args.epsilon, data_loader, random_noise, random_test_noise, ENV, num_classes, logger)
 
     elif args.attack_type == 'lsp':
         noise, test_noise =  noise_generator.synthetic_perturbations(args.train_data_type, datasets_generator.datasets['train_dataset'], datasets_generator.datasets['test_dataset'])

@@ -6,16 +6,14 @@ import time
 import random
 import numpy as np
 import dataset
-import mlconfig
 import torch
 import util
-import models
 from evaluator import Evaluator
 from trainer import Trainer
 
 
 # General Options
-parser = argparse.ArgumentParser(description='ClasswiseNoise')
+parser = argparse.ArgumentParser(description='Train and evaluate a DataCook classifier.')
 parser.add_argument('--seed', type=int, default=42, help='seed')
 parser.add_argument('--version', type=str, default="resnet18")
 parser.add_argument('--exp_name', type=str, default="test_exp")
@@ -27,7 +25,7 @@ parser.add_argument('--save_frequency', default=-1, type=int)
 parser.add_argument('--deterministic', action='store_true', default=False,
                     help='Use deterministic PyTorch algorithms for reproducible multi-seed runs')
 parser.add_argument('--export_predictions_dir', type=str, default='',
-                    help='Directory for standardized revision prediction NPZ files')
+                    help='Directory for prediction NPZ files')
 parser.add_argument('--evaluation_role', choices=['clean', 'protected'], default='protected',
                     help='Export clean or authorized/unauthorized prediction names')
 # Datasets Options
@@ -81,7 +79,7 @@ else:
 
 # Load Exp Configs
 config_file = os.path.join(args.config_path, args.version)+'.yaml'
-config = mlconfig.load(config_file)
+config = util.load_training_config(config_file)
 config.set_immutable()
 for key in config:
     logger.info("%s: %s" % (key, config[key]))

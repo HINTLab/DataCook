@@ -1,8 +1,26 @@
 import logging
 import os
 
+import mlconfig
 import numpy as np
 import torch
+
+mlconfig.register(torch.optim.SGD)
+mlconfig.register(torch.optim.Adam)
+mlconfig.register(torch.optim.lr_scheduler.MultiStepLR)
+mlconfig.register(torch.optim.lr_scheduler.CosineAnnealingLR)
+mlconfig.register(torch.optim.lr_scheduler.StepLR)
+mlconfig.register(torch.optim.lr_scheduler.ExponentialLR)
+mlconfig.register(torch.nn.CrossEntropyLoss)
+mlconfig.register(torch.nn.BCEWithLogitsLoss)
+
+
+def load_training_config(config_file):
+    # Import both model modules so their YAML names are registered.
+    from models import ResNet, ResNet3d  # noqa: F401
+
+    return mlconfig.load(config_file)
+
 
 if torch.cuda.is_available():
     torch.backends.cudnn.enabled = True

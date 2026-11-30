@@ -17,178 +17,75 @@ The method is a **task-dependent proof of concept**, not a universal mechanism f
 
 ![DataCook overview](images/Overview.png)
 
-## Included experiments
+## Quick start: one BloodMNIST run
 
-| Component | Included scope |
-| --- | --- |
-| MedMNIST 2D | BloodMNIST, BreastMNIST, RetinaMNIST, PneumoniaMNIST, DermaMNIST, and OrganCMNIST |
-| Multi-label imaging | ChestMNIST |
-| MedMNIST3D | FractureMNIST3D, NoduleMNIST3D, OrganMNIST3D, and SynapseMNIST3D |
-| MedMNIST+ 224x224 | BreastMNIST, PneumoniaMNIST, and RetinaMNIST |
-| Structured medical data | Pima Diabetes, Hepatitis C, and Systemic Diseases |
-| Evaluation | Accuracy, task-aware AUC, CP, PP, calibration, image quality, runtime, pseudo-label analysis, and paired exploratory statistics |
-| Adaptive attacks | JPEG, smoothing, median filtering, augmentation, and limited-data fine-tuning |
-
-The unified configurations in `configs/pipelines/` reproduce DataCook experiments. `attack_type: datacook_adv` selects the adversarial variant. Historical per-dataset launchers remain under `scripts/` for traceability during migration and are not used by the unified quick start below.
-
-## Installation
-
-The experiments were developed with Python 3.8 and PyTorch 2.0. A CUDA-capable GPU is recommended for training and attack evaluation.
+From the repository root, set up Python 3.8 and the tested PyTorch 2.0 dependencies:
 
 ```bash
 conda create -n datacook python=3.8 -y
 conda activate datacook
 pip install -r requirements.txt
+mkdir -p ../datasets
 ```
 
-LPIPS is optional and is only required for 2D perceptual image-quality evaluation:
+The commands below run with seed 0 on the first GPU. The first run downloads missing [MedMNIST](https://medmnist.com/) data into `../datasets` and fetches the default pretrained ResNet weights. Only a few representative model configs are included.
 
 ```bash
-pip install lpips
+export CUDA_VISIBLE_DEVICES=0
+data_root=../datasets
+run_dir=../datacook-runs/bloodmnist-seed0
+config_dir=configs/MedMNIST/BloodMNIST
 ```
 
-## Data preparation
-
-### MedMNIST
-
-Install `medmnist` through `requirements.txt`. The pipeline downloads an official split when it is absent from the configured root. Set `dataset.data_path` in each pipeline YAML to the desired MedMNIST directory. The bundled configurations default to:
-
-```text
-../datasets/
-```
-
-For example, edit `configs/pipelines/bloodmnist.yaml` when using a different location. Both 28x28/28x28x28 and 224x224 variants are obtained through the official [MedMNIST API](https://medmnist.com/).
-
-### Structured medical data
-
-The datasets are not redistributed. After obtaining them from their respective providers, use the following filenames or override `--data-path`:
-
-```text
-TableData/dataset/diabetes.csv
-TableData/dataset/HepatitisCdata.csv
-TableData/dataset/systemic diseases.csv
-```
-
-The Systemic Diseases experiment uses restricted-access cohort data; users are responsible for obtaining the required authorization and complying with the provider's terms.
-
-## Quick start
-
-Inspect the commands for the primary 2D suite without running training:
+1. Train the surrogate on raw inputs and generate the cooked train/test splits:
 
 ```bash
-python run_datacook_suite.py \
-  --config configs/pipelines/medmnist_three.yaml \
-  --dry-run
+python perturbation.py --config_path "$config_dir" --version resnet18 \
+  --exp_name "$run_dir" --seed 0 --deterministic \
+  --train_data_type BloodMNIST --train_data_path "$data_root" \
+  --test_data_type BloodMNIST --test_data_path "$data_root" \
+  --recover_test_data_type BloodMNIST --recover_test_data_path "$data_root" \
+  --noise_shape 11959 3 28 28 --test_noise_shape 3421 3 28 28 \
+  --attack_type datacook --epsilon 8 --epsilon_scale pixel \
+  --step_size 1.6 --num_steps 20 --universal_stop_error 0.01 \
+  --export_predictions_dir "$run_dir/predictions"
 ```
 
-Run the suite on one visible GPU:
+2. Train on the cooked split, then evaluate the same model on raw and cooked test inputs:
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 python run_datacook_suite.py \
-  --config configs/pipelines/medmnist_three.yaml
+python main.py --train --config_path "$config_dir" --version resnet18 \
+  --exp_name "$run_dir/protected" --seed 0 --deterministic \
+  --train_data_type PoisonBloodMNIST --train_data_path "$run_dir/resnet18/ae" \
+  --test_data_type BloodMNIST --test_data_path "$data_root" \
+  --recover_test_data_type PoisonBloodMNIST \
+  --recover_test_data_path "$run_dir/resnet18/ae_test" \
+  --train_batch_size 128 --eval_batch_size 128 \
+  --export_predictions_dir "$run_dir/predictions"
 ```
 
-The pipeline is resumable. Existing complete artifacts are reused. A single dataset, seed, and perturbation budget can be selected for a smoke test:
+The three files in `$run_dir/predictions/` are `clean.npz` (raw-trained surrogate on raw), `unauthorized_raw.npz` (protected model on raw), and `authorized_cooked.npz` (protected model on cooked). Each contains its own labels and probabilities. Compute CP as unauthorized minus clean, and PP as authorized minus clean, using the same metric. For DataCook (Adv), use `--attack_type datacook_adv` in step 1 and choose a separate run directory.
 
-```bash
-CUDA_VISIBLE_DEVICES=0 python run_datacook_pipeline.py \
-  --config configs/pipelines/bloodmnist.yaml \
-  --seeds 0 --epsilons 8
-```
+## Other examples
 
-Additional suites:
+Use the same two commands with a separate run directory and the settings below. Set `--config_path` to the YAML's parent directory and use the given model name in both commands and the cooked paths. Replace `BloodMNIST` and `PoisonBloodMNIST` with the chosen dataset name and its `Poison`-prefixed form. Pass the indicated batch size to both commands.
 
-```bash
-# Additional 2D datasets
-python run_datacook_suite.py --config configs/pipelines/medmnist_extra_three.yaml
+| Dataset | Model config | Train / test noise shape | Batch | `epsilon` / `step_size` |
+| --- | --- | --- | ---: | --- |
+| ChestMNIST | [resnet18](configs/MedMNIST/ChestMNIST/resnet18.yaml) | `78468 3 28 28` / `22433 3 28 28` | 128 | `8` / `1.6` |
+| OrganMNIST3D | [resnet18_3d](configs/MedMNIST/OrganMNIST3D/resnet18_3d.yaml) | `971 1 28 28 28` / `610 1 28 28 28` | 16 | `32` / `6.4` |
 
-# Multi-label ChestMNIST
-python run_datacook_pipeline.py --config configs/pipelines/chestmnist.yaml
+For ChestMNIST and OrganMNIST3D, append `/perturb_data.npz` to both cooked paths in step 2.
 
-# Four volumetric datasets
-python run_datacook_suite.py --config configs/pipelines/medmnist3d_four.yaml
+The original structured-data example is [Pima Diabetes](TableData/). Supply `TableData/dataset/diabetes.csv` yourself, then run `python MLP_diabete.py` followed by `python PrivacyAttacker_diabetes.py --attack_type datacook` from inside `TableData/` on a CUDA machine.
 
-# Three 224x224 datasets
-python run_datacook_suite.py --config configs/pipelines/medmnist_224_three.yaml
-```
+This repository contains representative examples, not the full set of paper experiments or analysis scripts.
 
-## Structured-data experiments
+## Models and external resources
 
-The final tabular protocol uses Adam, batch size 32, `epsilon=5`, absolute step size `0.05`, and 300 cooking steps at the representative budget. The same scripts also support the configured perturbation-budget grid.
+The included backbones are [2D ResNet-18](models/ResNet.py) and [3D ResNet-18](models/ResNet3d.py). For other architectures, see the upstream [VGG](https://docs.pytorch.org/vision/stable/models/vgg.html) and [ConvNeXt](https://docs.pytorch.org/vision/stable/models/convnext.html) implementations and weights. They are not drop-in configurations for this release. To run Unlearnable Clusters, use the [original authors' implementation](https://github.com/jiamingzhang94/Unlearnable-Clusters).
 
-```bash
-python run_tabular_epsilon_ablation.py \
-  --config configs/revision/tabular_legacy_params_diabetes.yaml \
-  --device cuda
-
-python run_tabular_epsilon_ablation.py \
-  --config configs/revision/tabular_legacy_params_hepatitis_c.yaml \
-  --device cuda
-
-python run_tabular_epsilon_ablation.py \
-  --config configs/revision/tabular_legacy_params_systemic_diseases.yaml \
-  --device cuda
-```
-
-Use `--data-path /path/to/file.csv` to override the dataset location.
-
-## Evaluation and post-hoc experiments
-
-Each completed imaging run exports three prediction artifacts:
-
-```text
-clean.npz                    # clean model evaluated on raw test data
-authorized_cooked.npz        # protected model evaluated on cooked test data
-unauthorized_raw.npz         # protected model evaluated on raw test data
-```
-
-Generate post-hoc configurations from completed runs and execute the enabled analyses:
-
-```bash
-python prepare_revision_posthoc.py \
-  --suite-config configs/pipelines/medmnist_three.yaml \
-  --strict
-
-python run_revision_experiments.py \
-  --config configs/revision/generated.yaml \
-  --device cuda
-```
-
-CP and PP are signed changes relative to the clean reference:
-
-```text
-CP = unauthorized_raw - clean
-PP = authorized_cooked - clean
-```
-
-More negative CP indicates stronger unauthorized degradation. PP closer to zero indicates better preservation of authorized utility. Binary tasks use AUC; multiclass and multi-label tasks use macro-AUC when task-aware AUC results are reported.
-
-Detailed commands, artifact contracts, and experiment notes are provided in [REPRODUCIBILITY.md](REPRODUCIBILITY.md).
-
-## Repository structure
-
-```text
-configs/pipelines/       End-to-end dataset and budget configurations
-configs/revision/        Evaluation, attack, ablation, and analysis configurations
-metrics/                 Classification, CP/PP, and image-quality metrics
-attacks/                 Adaptive attack implementations
-analysis/                Aggregation and exploratory statistical analysis
-revision_experiments/    Shared configuration, I/O, and model utilities
-jobs/                    Optional multi-stage job wrappers
-tests/                   Regression and smoke tests
-```
-
-Generated data, checkpoints, predictions, and results are intentionally excluded from version control.
-
-## Testing
-
-```bash
-pip install -r requirements-dev.txt
-python -m compileall -q .
-pytest -q
-```
-
-GPU training is not performed by the unit tests.
+Keep datasets, weights, predictions, and run outputs out of version control. The imaging example writes to a sibling directory.
 
 ## Citation
 

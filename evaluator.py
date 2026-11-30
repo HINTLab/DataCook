@@ -54,7 +54,7 @@ class Evaluator():
             task_type=self.task_type)
 
     def save_predictions(self, output_path, recover=False):
-        """Save labels/probabilities in the revision experiment NPZ contract."""
+        """Save labels and probabilities as an NPZ file."""
         labels = self.recover_y_true if recover else self.y_true
         probabilities = self.recover_y_prob if recover else self.y_prob
         if not labels:
