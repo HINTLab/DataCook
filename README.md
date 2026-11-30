@@ -3,11 +3,9 @@
 [![arXiv](https://img.shields.io/badge/arXiv-2403.17755-b31b1b.svg)](https://arxiv.org/abs/2403.17755)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-yellow.svg)](LICENSE)
 
-Official implementation of **DataCook: Exploring Anti-Adversarial Fingerprints for Healthcare Data Usage Control**, accepted by *Meta-Radiology* (2026).
+Official implementation of **DataCook: Exploring anti-adversarial fingerprints for healthcare data usage control**, published in [*Meta-Radiology*](https://doi.org/10.1016/j.metrad.2026.100251) (2026).
 
 Sihan Shang, Jun Yan, Danli Shi, Haizhong Zheng, Shuangjia Zheng, Wei Zhao, and Jiancheng Yang.
-
-> The journal DOI has not yet been assigned. The accepted paper and current metadata are available from [arXiv:2403.17755](https://arxiv.org/abs/2403.17755).
 
 ## Overview
 
@@ -90,19 +88,18 @@ Keep datasets, weights, predictions, and run outputs out of version control. The
 ## Citation
 
 ```bibtex
-@misc{shang2026datacook,
-  title         = {DataCook: Exploring Anti-Adversarial Fingerprints for Healthcare Data Usage Control},
-  author        = {Shang, Sihan and Yan, Jun and Shi, Danli and Zheng, Haizhong and Zheng, Shuangjia and Zhao, Wei and Yang, Jiancheng},
-  year          = {2026},
-  eprint        = {2403.17755},
-  archivePrefix = {arXiv},
-  primaryClass  = {cs.AI},
-  url           = {https://arxiv.org/abs/2403.17755},
-  note          = {Accepted for publication in Meta-Radiology}
+@article{shang2026datacook,
+  title   = {{DataCook}: Exploring anti-adversarial fingerprints for healthcare data usage control},
+  author  = {Shang, Sihan and Yan, Jun and Shi, Danli and Zheng, Haizhong and Zheng, Shuangjia and Zhao, Wei and Yang, Jiancheng},
+  journal = {Meta-Radiology},
+  year    = {2026},
+  volume  = {4},
+  number  = {4},
+  pages   = {100251},
+  doi     = {10.1016/j.metrad.2026.100251},
+  url     = {https://doi.org/10.1016/j.metrad.2026.100251}
 }
 ```
-
-The citation will be updated when the journal DOI and final bibliographic record become available.
 
 ## Acknowledgements
 
